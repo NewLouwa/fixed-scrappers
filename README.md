@@ -12,6 +12,10 @@ The folder `stable/` is a package source for Stash (**Settings > Metadata provid
 
 The community scraper, with one repair: a performer whose measurements are incomplete on the site no longer stops with an error, they are written as the site gives them.
 
+## Redgifs
+
+The community scraper, extended: performers by URL, by account name and from their link, with pictures to choose from. One request at a time, and the first refusal of the site stops every request for 36 hours. The settings are in `config.ini`, made at the first run; the faces from a Face Gallery server are optional and off by default.
+
 ## JacquieEtMichelElite
 
 Site: jacquieetmichelelite.com, movies and performers.
@@ -28,3 +32,7 @@ Limits:
 - the site gives no gender, birth date or country, its performer pictures are 201 pixels wide and it has few tags, in French;
 - the site has no search: names are compared with its sitemap, kept a week in `sitemap-cache.json`;
 - one request every half second, so a scene of ten people takes 5 to 10 seconds.
+
+## Licence
+
+Babepedia and Redgifs come from [CommunityScrapers](https://github.com/stashapp/CommunityScrapers) and stay under its licence, the GNU AGPL v3 (`LICENSE` in their folder).
