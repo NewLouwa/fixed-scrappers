@@ -1,0 +1,61 @@
+name: JacquieEtMichelElite
+# requires: py_common
+
+performerByName:
+  action: script
+  script:
+    - python
+    - JacquieEtMichelElite.py
+    - performer-by-name
+performerByFragment:
+  action: script
+  script:
+    - python
+    - JacquieEtMichelElite.py
+    - performer-by-fragment
+performerByURL:
+  - action: script
+    url:
+      - jacquieetmichelelite.com/fr/porn-movie/pornstar/
+      - jacquieetmichelelite.com/en/porn-movie/pornstar/
+    script:
+      - python
+      - JacquieEtMichelElite.py
+      - performer-by-url
+sceneByName:
+  action: script
+  script:
+    - python
+    - JacquieEtMichelElite.py
+    - scene-by-name
+sceneByQueryFragment:
+  action: script
+  script:
+    - python
+    - JacquieEtMichelElite.py
+    - scene-by-query-fragment
+sceneByFragment:
+  action: script
+  script:
+    - python
+    - JacquieEtMichelElite.py
+    - scene-by-fragment
+sceneByURL:
+  - action: script
+    url:
+      - jacquieetmichelelite.com/fr/porn-movie/
+      - jacquieetmichelelite.com/en/porn-movie/
+    script:
+      - python
+      - JacquieEtMichelElite.py
+      - scene-by-url
+groupByURL:
+  - action: script
+    url:
+      - jacquieetmichelelite.com/fr/porn-movie/
+      - jacquieetmichelelite.com/en/porn-movie/
+    script:
+      - python
+      - JacquieEtMichelElite.py
+      - group-by-url
+# Last Updated December 25, 2026
