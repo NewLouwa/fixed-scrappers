@@ -9,9 +9,9 @@
 
 - id: Redgifs
   name: Redgifs
-  version: 0a791ccf
-  date: "2026-12-25 16:29:40"
+  version: 49971b5e
+  date: "2026-12-25 17:01:02"
   path: Redgifs.zip
-  sha256: 0a791ccf60a1360d4cea372695733ceb4e9d2a5ebba3980e68f6c2ec86b5cc72
+  sha256: 49971b5e43fc85d61665ce26cf19d0e214d05fe03107bc02b39052e468f79efc
   requires:
     - py_common

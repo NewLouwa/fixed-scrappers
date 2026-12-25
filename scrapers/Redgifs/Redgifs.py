@@ -12,11 +12,13 @@ Other tools read this in the log of Stash, so keep it as it is:
 """
 
 import json
+import os
 import re
 import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
@@ -117,9 +119,27 @@ def get(url: str, headers: dict[str, str]) -> requests.Response:
     return response
 
 
-# Temporary tokens expire exactly 24 hours after they're issued
+@cache
+def address() -> str:
+    """
+    A token only works from the address it was given to, and that of a proxy or a VPN
+    can change at any time. Empty without a proxy: the address stays the same then
+    """
+    if not (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")):
+        return ""
+    try:
+        response = session.get(
+            "https://www.cloudflare.com/cdn-cgi/trace", timeout=TIMEOUT
+        )
+        return dict(x.split("=", 1) for x in response.text.splitlines())["ip"]
+    except (requests.RequestException, ValueError, KeyError) as error:
+        fail(f"NO ANSWER through the proxy: {type(error).__name__}")
+
+
+# Temporary tokens expire exactly 24 hours after they're issued.
+# The address is there for the cache: another one asks for another token
 @cache_to_disk(ttl=23 * 60 * 60)
-def auth_token() -> str:
+def auth_token(address: str) -> str:
     response = get("https://api.redgifs.com/v2/auth/temporary", {})
     if response.status_code != 200:
         # Not about one video or account: the status is the only thing to tell
@@ -131,7 +151,7 @@ def fetch(api_url: str) -> dict[str, Any] | None:
     "None when it does not exist (any more). Every other failure ends the script"
     # Before the token: a refusal must name what was asked
     stop_if_refused(api_url)
-    response = get(api_url, {"Authorization": "Bearer " + auth_token()})
+    response = get(api_url, {"Authorization": "Bearer " + auth_token(address())})
     status = response.status_code
     if status == 200:
         return response.json()
