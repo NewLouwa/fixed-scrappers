@@ -26,6 +26,7 @@ from urllib.request import Request, urlopen
 
 import filenames
 import links
+import pictures
 
 HERE = Path(__file__).absolute().parent
 LISTS = HERE / "lists"
@@ -33,10 +34,13 @@ BESIDE = HERE.parent / "Redgifs"
 SHARED = BESIDE if (BESIDE / "Redgifs.py").is_file() else HERE
 REFUSED = SHARED / "refused.json"
 LOCK = SHARED / "request.lock"
-PACE = 2  # seconds between two requests
+PACE = 4  # seconds between two requests
 PAUSE = 36 * 3600  # seconds without any request after a refusal
 TIMEOUT = 15
 PER_PAGE = 100
+FEW_PAGES = 3  # an account up to there is read whole
+NO_TAG_PAGES = 10  # the same, for a name without tags
+MOST_COVERS = 6  # looked at for one file
 MOST_PAGES = 60  # of one account and its tags
 MOST_RESULTS = 40  # of a search
 
@@ -68,7 +72,9 @@ def stop_if_refused() -> None:
         )
 
 
-def get(url: str, headers: dict[str, str]) -> tuple[int, Any]:
+def get(
+    url: str, headers: dict[str, str], read: Callable[[bytes], Any] = json.loads
+) -> tuple[int, Any]:
     "One request at a time, even when Stash runs this script several times at once"
     with LOCK.open("a") as lock:
         try:
@@ -81,7 +87,7 @@ def get(url: str, headers: dict[str, str]) -> tuple[int, Any]:
         headers = {"User-Agent": "stash-scraper-redgifs-by-tag", **headers}
         try:
             with urlopen(Request(url, headers=headers), timeout=TIMEOUT) as response:
-                status, answer = response.status, json.load(response)
+                status, answer = response.status, read(response.read())
         except HTTPError as error:
             status, answer = error.code, None
             if 400 <= status < 500 and status not in (404, 408, 410):
@@ -162,25 +168,22 @@ def known_tags() -> dict[str, int]:
     return kept("tags", 30, ask) or {}
 
 
-def videos_with_tags(username: str, tags: list[str]) -> list[dict[str, Any]] | None:
-    "The videos of an account that have all these tags. None when it is not possible"
+def read_videos(username: str, tags: list[str], most: int) -> list[dict[str, Any]] | int | None:
+    "The videos of an account with all these tags. Their pages when above most, None when gone"
     name = quote(username.lower(), safe="")
-    wanted = quote(",".join(sorted(tags)), safe=",")
-    url = (
-        f"https://api.redgifs.com/v2/users/{name}/search"
-        f"?order=new&count={PER_PAGE}&tags={wanted}"
-    )
+    url = f"https://api.redgifs.com/v2/users/{name}/search?order=new&count={PER_PAGE}"
+    if tags:
+        url += f"&tags={quote(','.join(sorted(tags)), safe=',')}"
 
-    def ask() -> list[dict[str, Any]] | None:
+    def ask() -> list[dict[str, Any]] | int | None:
         found: dict[str, dict[str, Any]] = {}
         page = pages = 1
         while page <= pages:
             if (data := fetch(f"{url}&page={page}")) is None:
                 return None
             pages = data.get("pages") or 1
-            if pages > MOST_PAGES:
-                log("w", f"'{username}' has too many videos with these tags")
-                return None
+            if pages > most:
+                return pages
             for gif in data.get("gifs") or []:
                 found[gif["id"]] = {
                     "id": gif["id"],
@@ -194,7 +197,27 @@ def videos_with_tags(username: str, tags: list[str]) -> list[dict[str, Any]] | N
             page += 1
         return list(found.values())
 
-    return kept(url, 1, ask)
+    return kept(f"{url} {most}", 7, ask)
+
+
+def videos_with_tags(username: str, tags: list[str]) -> list[dict[str, Any]] | None:
+    """
+    The videos of an account that have all these tags. A small account is read once and
+    for all its files, a big one by tags. None when it is not possible
+    """
+    videos = read_videos(username, [], FEW_PAGES)
+    if isinstance(videos, list):
+        wanted = {tag.casefold() for tag in tags}
+        return [
+            gif for gif in videos if wanted <= {tag.casefold() for tag in gif["tags"]}
+        ]
+    if videos is None:
+        return None
+    videos = read_videos(username, tags, MOST_PAGES)
+    if isinstance(videos, int):
+        log("w", f"'{username}' has too many videos with these tags")
+        return None
+    return videos
 
 
 def watch_url(gif: dict[str, Any]) -> str:
@@ -204,13 +227,15 @@ def watch_url(gif: dict[str, Any]) -> str:
 def id_from_tags(name: filenames.Name, file: filenames.File | None) -> str | None:
     "Only when a single video fits: a wrong one is worse than none"
     tags = filenames.split_tags(name, known_tags())
-    if not tags:
+    if not tags and name.tags:
         log("e", f"No RedGIFs tag in this name: {name.tags}")
         return None
     if file is None:
         log("e", "Stash gave no duration for this file: search by its name and choose")
         return None
 
+    if not tags:
+        return id_from_account(name.username, file)
     if (videos := videos_with_tags(name.username, tags)) is None:
         log("e", f"The videos of '{name.username}' cannot be read, account deleted?")
         return None
@@ -219,33 +244,89 @@ def id_from_tags(name: filenames.Name, file: filenames.File | None) -> str | Non
         for gif in videos
         if filenames.same_tags(name, gif["tags"]) and filenames.same_file(file, gif)
     ]
-    if not alike and len(tags) > 1:
-        # The tags of a video can change after the download
-        alike = [
+    # Accounts post a video again under another ID. That is still the video, but the one
+    # that was there when the file was downloaded is better
+    fit = [gif for gif in alike if filenames.was_there(file, gif)]
+    if len(fit) == 1:
+        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}")
+        return fit[0]["id"]
+
+    # Tags change on the site after the download: any video of this length then, but its
+    # cover must be the first picture of the file
+    others = [
+        gif
+        for gif in videos_with_tags(name.username, close_tags(name.username, tags)) or []
+        if filenames.close(file, gif)
+    ]
+    if same := same_cover(file, [*fit, *alike, *others]):
+        log("i", f"Found by account, length and cover: {watch_url(same)}")
+        return same["id"]
+
+    fit = fit or alike
+    if not fit and len(tags) > 1:
+        fit = [
             gif
-            for gif in videos_with_tags(name.username, tags[:1]) or []
+            for gif in others
             if filenames.nearly_same_tags(name, tags, gif["tags"])
             and filenames.same_file(file, gif)
         ]
-        if alike:
-            log("i", "One tag differs from the name, all the rest fits")
-    # Accounts post a video again under another ID. That is still the video, but the one
-    # that was there when the file was downloaded is better
-    fit = [gif for gif in alike if filenames.was_there(file, gif)] or alike
-    if len(fit) == 1:
-        again = "" if filenames.was_there(file, fit[0]) else " (posted again since)"
-        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}{again}")
+    if len(fit) == 1 and not pictures.ffmpeg():
+        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}")
         return fit[0]["id"]
     if fit:
         # Stash takes a single answer here, but lists those of a search
         keep(choice_key(name), {"duration": file.duration, "videos": fit})
         log(
             "w",
-            f"{len(fit)} videos fit: search with this scraper (Scrape query of the scene, "
-            "or Tagger) to choose. " + " ".join(watch_url(gif) for gif in fit[:10]),
+            f"{len(fit)} video(s) can be this one: search with this scraper (Scrape query "
+            "of the scene, or Tagger) to choose. "
+            + " ".join(watch_url(gif) for gif in fit[:10]),
         )
     else:
         log("w", f"No video of '{name.username}' fits this file (any more)")
+    return None
+
+
+def id_from_account(username: str, file: filenames.File) -> str | None:
+    "Without tags, only the length and the cover are left"
+    videos = read_videos(username, [], FEW_PAGES)
+    if isinstance(videos, int) and videos <= NO_TAG_PAGES:
+        videos = read_videos(username, [], NO_TAG_PAGES)
+    if videos is None:
+        log("e", f"The videos of '{username}' cannot be read, account deleted?")
+    elif isinstance(videos, int):
+        log("w", f"No tag in the name, and '{username}' has too many videos to read")
+    elif same := same_cover(file, [gif for gif in videos if filenames.close(file, gif)]):
+        log("i", f"Found by account, length and cover: {watch_url(same)}")
+        return same["id"]
+    else:
+        log("w", f"No video of '{username}' fits this file (any more)")
+    return None
+
+
+def close_tags(username: str, tags: list[str]) -> list[str]:
+    "No tag for an account that is read whole, else the rarest one"
+    return [] if isinstance(read_videos(username, [], FEW_PAGES), list) else tags[:1]
+
+
+def same_cover(
+    file: filenames.File, videos: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    videos = list({gif["id"]: gif for gif in videos if gif["poster"]}.values())
+    if not videos or not (mine := pictures.first_picture(file.path)):
+        return None
+    # Those that were online before the file, then the nearest length
+    videos.sort(
+        key=lambda gif: (
+            not filenames.was_there(file, gif),
+            abs(file.duration - gif["duration"] - 0.03),
+        )
+    )
+    for gif in videos[:MOST_COVERS]:
+        status, cover = get(gif["poster"], {}, bytes)
+        if status == 200 and (theirs := pictures.first_picture(cover)):
+            if pictures.likeness(mine, theirs) >= pictures.SAME:
+                return gif
     return None
 
 

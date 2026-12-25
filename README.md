@@ -26,12 +26,12 @@ For files that a downloader named after the title of the page, without the ID: `
 
 Nothing to set and nothing else to install, not even `py_common`: only Python 3.10 or newer.
 
-- **Scene by file:** a video is returned only when it is the only one with the same tags, length (to 0.06 second) and size. One changed tag is accepted when at least four others are the same. Otherwise nothing is returned, and the log of Stash says why.
+- **Scene by file:** a video is returned when it is the only one with the same tags, length (to 0.06 second) and size. Otherwise, as tags change on the site, the covers of the videos of the same length are compared with the first picture of the file, with the ffmpeg of Stash, and only the same picture counts. This also finds the files named after an account without tags (`account_s_Porn_GIF_Collections`). When nothing is returned, the log of Stash says why.
 - **Several videos fit:** Stash takes only one answer from **Scrape with**, so nothing is filled in. Search with this scraper then (**Scrape query** of the scene, or Tagger): those that fit the file come first, marked `FITS`, with their picture and date.
 - **Scene by name (Tagger search):** lists the videos of the account with these tags, with their length and size, to choose from.
 - An account that posts the same video again has several IDs for it: one that is older than the file is preferred, else a later one is taken.
 - **What is filled in:** URL, date, tags, picture, studio, and the title and description when the creator wrote them. The performer is the account, with its picture, links, aliases and description: Stash writes them when you create the performer. The Tagger shows them before.
-- One request every two seconds: about 5 seconds per file, up to a minute for an account with thousands of videos. The first refusal of the site stops every request for 36 hours, for the scraper Redgifs beside it too.
+- One request every four seconds: about 10 seconds for a file, more for an account with thousands of videos. A small account is read once for all its files. The first refusal of the site stops every request for 36 hours, for the scraper Redgifs beside it too.
 - A video deleted from the site cannot be found.
 
 ## JacquieEtMichelElite

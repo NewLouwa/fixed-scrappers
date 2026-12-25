@@ -17,6 +17,10 @@ TITLE = re.compile(
     r"(?:(?:___|[\s_]*\|[\s_]*|\s+)RedGIFs(?:[\s_]*\(?\d+\)?)?)?$",
     re.I,
 )
+# The title of the page of an account: no tags in it
+ACCOUNT = re.compile(
+    r"^(?P<user>[\w.-]+?)(?:_s|['’]s)[\s_]+Porn[\s_]+Gifs?[\s_]+Collections?(?![^\W_])", re.I
+)
 LONGEST_TAG = 8  # words
 
 
@@ -30,15 +34,23 @@ class File(NamedTuple):
     width: int
     height: int
     modified: float | None
+    path: str = ""
 
 
 def parse(text: str) -> Name | None:
     if not (match := TITLE.match(text.strip())):
-        return None
-    username = re.sub(r"\s", "_", match["user"].strip())
+        match = ACCOUNT.match(text.strip())
+        return Name(match["user"], "") if match else None
+    tags, username = match["tags"], match["user"].strip()
+    if "_by_" in text.lower():
+        # The Tagger writes a space for the dots of a file name, and keeps its "_"
+        username = username.replace(" ", ".")
+        if "..." not in tags:
+            tags = tags.replace(" ", "...", 1)
+    username = re.sub(r"\s", "_", username)
     if not re.fullmatch(r"[\w.-]+", username):
         return None
-    return Name(username, match["tags"])
+    return Name(username, tags)
 
 
 def from_fragment(fragment: dict[str, Any]) -> tuple[Name, File | None] | None:
@@ -47,7 +59,11 @@ def from_fragment(fragment: dict[str, Any]) -> tuple[Name, File | None] | None:
         if name := parse(Path(file.get("path") or "").stem):
             try:
                 found = File(
-                    float(file["duration"]), int(file["width"]), int(file["height"]), None
+                    float(file["duration"]),
+                    int(file["width"]),
+                    int(file["height"]),
+                    None,
+                    file["path"],
                 )
             except (KeyError, TypeError, ValueError):
                 return name, None
@@ -127,6 +143,14 @@ def same_file(file: File, gif: dict[str, Any]) -> bool:
         and -0.02 <= file.duration - gif["duration"] <= 0.06
         and (file.width, file.height) == (gif["width"], gif["height"])
     )
+
+
+def close(file: File, gif: dict[str, Any]) -> bool:
+    "Worth a look at its cover: nearly the same length, and the same shape at any size"
+    if not (gif["duration"] and gif["width"] and gif["height"] and file.height):
+        return False
+    shape = (file.width / file.height) / (gif["width"] / gif["height"])
+    return -0.1 <= file.duration - gif["duration"] <= 0.15 and 0.98 < shape < 1.02
 
 
 def was_there(file: File, gif: dict[str, Any]) -> bool:
