@@ -1,3 +1,10 @@
+- id: Babepedia
+  name: Babepedia
+  version: 69595026
+  date: "2026-12-25 17:25:42"
+  path: Babepedia.zip
+  sha256: 6959502638d331f3185b9b8b8aa51c295d68a040374c642f8cc1c6d4c640db56
+
 - id: JacquieEtMichelElite
   name: JacquieEtMichelElite
   version: 3ac2929d

@@ -8,6 +8,10 @@ Copy the folder of a scraper into the `scrapers` folder of Stash, next to `py_co
 
 The folder `stable/` is a package source for Stash (**Settings > Metadata providers > Available scrapers > Add source**, address of `stable/index.yml`). Stash must be able to read that address without signing in. After a change: `python build_index.py`, then commit `stable/` too.
 
+## Babepedia
+
+The community scraper, with one repair: a performer whose measurements are incomplete on the site no longer stops with an error, they are written as the site gives them.
+
 ## JacquieEtMichelElite
 
 Site: jacquieetmichelelite.com, movies and performers.
