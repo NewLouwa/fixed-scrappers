@@ -20,6 +20,18 @@ The community scraper, with one repair: a performer whose measurements are incom
 
 The community scraper, extended: performers by URL, by account name and from their link, with pictures to choose from. One request at a time, and the first refusal of the site stops every request for 36 hours. The settings are in `config.ini`, made at the first run; the faces from a Face Gallery server are optional and off by default.
 
+## Redgifs by Tag
+
+For files that a downloader named after the title of the page, without the ID: `Tag_Other_Tag_Porn_Gif_by_account___RedGIFs.mp4`. The community scraper needs the ID; this one reads the tags and the account in the name, and finds the video among those of the account.
+
+Nothing to set and nothing else to install, not even `py_common`: only Python 3.10 or newer.
+
+- **Scene by file:** a video is returned only when it is the only one with the same tags, length (to 0.06 second) and size, put online before the file was downloaded. One changed tag is accepted when at least four others are the same. Otherwise nothing is returned, and the log of Stash says why.
+- **Scene by name (Tagger search):** lists the videos of the account with these tags, with their length and size, to choose from.
+- An account that posts the same video again has several IDs for it: the one that is older than the file is returned.
+- One request every two seconds: about 5 seconds per file, up to a minute for an account with thousands of videos. The first refusal of the site stops every request for 36 hours, for the scraper Redgifs beside it too.
+- A video deleted from the site cannot be found.
+
 ## JacquieEtMichelElite
 
 Site: jacquieetmichelelite.com, movies and performers.
@@ -39,4 +51,4 @@ Limits:
 
 ## Licence
 
-Babepedia and Redgifs come from [CommunityScrapers](https://github.com/stashapp/CommunityScrapers) and stay under its licence, the GNU AGPL v3 (`LICENSE` in their folder).
+Babepedia, Redgifs and Redgifs by Tag come from [CommunityScrapers](https://github.com/stashapp/CommunityScrapers) and stay under its licence, the GNU AGPL v3 (`LICENSE` in their folder).

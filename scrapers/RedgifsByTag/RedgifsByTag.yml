@@ -1,0 +1,22 @@
+name: Redgifs by Tag
+
+sceneByFragment:
+  action: script
+  script:
+    - python
+    - RedgifsByTag.py
+    - scene-by-fragment
+
+sceneByName:
+  action: script
+  script:
+    - python
+    - RedgifsByTag.py
+    - scene-by-name
+
+sceneByQueryFragment:
+  action: script
+  script:
+    - python
+    - RedgifsByTag.py
+    - scene-by-query-fragment

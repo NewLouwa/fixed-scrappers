@@ -1,0 +1,325 @@
+"""
+Scraper for redgifs.com, for files without the ID of the video in their name:
+"Amateur_Beach_Big_Hat_Porn_Gif_by_someone___RedGIFs.mp4"
+
+The scraper Redgifs finds the files that have the ID. This one works alone, with Python
+only: nothing to set, nothing else to install. One request at a time, and the first
+refusal of the site stops it, together with the Redgifs scraper beside it if there is one.
+
+Based on the Redgifs scraper of https://github.com/stashapp/CommunityScrapers
+(by its contributors), under the GNU AGPL v3: see LICENSE
+"""
+
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, NoReturn
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+import filenames
+
+HERE = Path(__file__).absolute().parent
+LISTS = HERE / "lists"
+BESIDE = HERE.parent / "Redgifs"
+SHARED = BESIDE if (BESIDE / "Redgifs.py").is_file() else HERE
+REFUSED = SHARED / "refused.json"
+LOCK = SHARED / "request.lock"
+PACE = 2  # seconds between two requests
+PAUSE = 36 * 3600  # seconds without any request after a refusal
+TIMEOUT = 15
+PER_PAGE = 100
+MOST_PAGES = 60  # of one account and its tags
+MOST_RESULTS = 40  # of a search
+
+
+def log(level: str, message: str) -> None:
+    "The way Stash reads it: d, i, w or e"
+    print(f"\x01{level}\x02{message}", file=sys.stderr, flush=True)
+
+
+def fail(message: str) -> NoReturn:
+    log("e", message)
+    print("null")
+    sys.exit(69)
+
+
+def stop_if_refused() -> None:
+    try:
+        last = json.loads(REFUSED.read_text(encoding="utf-8"))
+        status, until = last["status"], float(last["until"])
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError, TypeError):
+        status, until = 403, time.time() + PAUSE
+    if until > time.time():
+        when = datetime.fromtimestamp(until).strftime("%Y-%m-%d %H:%M")
+        fail(
+            f"REFUSED: RedGIFs refused an earlier request ({status}), nothing is asked "
+            f"before {when}. To ask sooner, delete {REFUSED}"
+        )
+
+
+def get(url: str, headers: dict[str, str]) -> tuple[int, Any]:
+    "One request at a time, even when Stash runs this script several times at once"
+    with LOCK.open("a") as lock:
+        try:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except ImportError:  # Windows
+            pass
+        stop_if_refused()
+        headers = {"User-Agent": "stash-scraper-redgifs-by-tag", **headers}
+        try:
+            with urlopen(Request(url, headers=headers), timeout=TIMEOUT) as response:
+                status, answer = response.status, json.load(response)
+        except HTTPError as error:
+            status, answer = error.code, None
+            if 400 <= status < 500 and status not in (404, 408, 410):
+                wait = error.headers.get("Retry-After", "")
+                until = time.time() + max(PAUSE, int(wait) if wait.isdigit() else 0)
+                REFUSED.write_text(
+                    json.dumps({"status": status, "until": until}), encoding="utf-8"
+                )
+        except (OSError, ValueError) as error:
+            fail(f"NO ANSWER from RedGIFs: {type(error).__name__}")
+        time.sleep(PACE)
+    return status, answer
+
+
+def fetch(url: str) -> dict[str, Any] | None:
+    "None when it does not exist (any more). Every other failure ends the script"
+
+    def token() -> str | None:
+        status, answer = get("https://api.redgifs.com/v2/auth/temporary", {})
+        if status != 200:
+            fail(f"HTTPError: {status} RedGIFs gave no temporary token")
+        return answer["token"]
+
+    # A token only works from the address it was given to: with a proxy or a VPN, which
+    # can change it at any time, one is asked for at each run
+    global own_token
+    if not own_token:
+        moving = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        own_token = token() if moving else kept("token", 23 / 24, token)
+    status, answer = get(url, {"Authorization": f"Bearer {own_token}"})
+    if status == 200:
+        return answer
+    log("e", f"Failed to fetch {url}: {status}")
+    if status in (404, 410):
+        return None
+    if 400 <= status < 500 and status != 408:
+        fail("REFUSED: RedGIFs does not want to answer, this is not a deleted page")
+    fail("NO ANSWER: a fault of RedGIFs, try again later")
+
+
+own_token: str | None = None
+
+
+def kept(key: str, days: float, make: Callable[[], Any]) -> Any:
+    "Long answers, each in its own file: cache.json is read whole every time"
+    file = LISTS / f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.json"
+    try:
+        if time.time() - file.stat().st_mtime < days * 86400:
+            return json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if (value := make()) is not None:
+        LISTS.mkdir(exist_ok=True)
+        for old in LISTS.glob("*.json"):
+            if time.time() - old.stat().st_mtime > 31 * 86400:
+                old.unlink(missing_ok=True)
+        part = file.with_suffix(f".{os.getpid()}")
+        part.write_text(json.dumps(value), encoding="utf-8")
+        part.replace(file)
+    return value
+
+
+def known_tags() -> dict[str, int]:
+    "Every tag of the site, and how many videos have it"
+
+    def ask() -> dict[str, int] | None:
+        data = fetch("https://api.redgifs.com/v1/tags")
+        return data and {tag["name"]: tag["count"] for tag in data["tags"]}
+
+    return kept("tags", 30, ask) or {}
+
+
+def videos_with_tags(username: str, tags: list[str]) -> list[dict[str, Any]] | None:
+    "The videos of an account that have all these tags. None when it is not possible"
+    name = quote(username.lower(), safe="")
+    wanted = quote(",".join(sorted(tags)), safe=",")
+    url = (
+        f"https://api.redgifs.com/v2/users/{name}/search"
+        f"?order=new&count={PER_PAGE}&tags={wanted}"
+    )
+
+    def ask() -> list[dict[str, Any]] | None:
+        found: dict[str, dict[str, Any]] = {}
+        page = pages = 1
+        while page <= pages:
+            if (data := fetch(f"{url}&page={page}")) is None:
+                return None
+            pages = data.get("pages") or 1
+            if pages > MOST_PAGES:
+                log("w", f"'{username}' has too many videos with these tags")
+                return None
+            for gif in data.get("gifs") or []:
+                found[gif["id"]] = {
+                    "id": gif["id"],
+                    "tags": gif.get("tags") or [],
+                    "duration": gif.get("duration"),
+                    "width": gif.get("width"),
+                    "height": gif.get("height"),
+                    "createDate": gif["createDate"],
+                    "poster": (gif.get("urls") or {}).get("poster"),
+                }
+            page += 1
+        return list(found.values())
+
+    return kept(url, 1, ask)
+
+
+def watch_url(gif: dict[str, Any]) -> str:
+    return f"https://www.redgifs.com/watch/{gif['id']}"
+
+
+def id_from_tags(name: filenames.Name, file: filenames.File | None) -> str | None:
+    "Only when a single video fits: a wrong one is worse than none"
+    tags = filenames.split_tags(name, known_tags())
+    if not tags:
+        log("e", f"No RedGIFs tag in this name: {name.tags}")
+        return None
+    if file is None:
+        log("e", "Stash gave no duration for this file: search by its name and choose")
+        return None
+
+    if (videos := videos_with_tags(name.username, tags)) is None:
+        log("e", f"The videos of '{name.username}' cannot be read, account deleted?")
+        return None
+    fit = [
+        gif
+        for gif in videos
+        if filenames.same_tags(name, gif["tags"]) and filenames.same_video(file, gif)
+    ]
+    if not fit and len(tags) > 1:
+        # The tags of a video can change after the download
+        fit = [
+            gif
+            for gif in videos_with_tags(name.username, tags[:1]) or []
+            if filenames.nearly_same_tags(name, tags, gif["tags"])
+            and filenames.same_video(file, gif)
+        ]
+        if len(fit) == 1:
+            log("i", "One tag differs from the name, all the rest fits")
+    if len(fit) == 1:
+        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}")
+        return fit[0]["id"]
+    if fit:
+        log(
+            "w",
+            f"{len(fit)} videos fit, choose one yourself: "
+            + " ".join(watch_url(gif) for gif in fit[:10])
+        )
+    else:
+        log("w", f"No video of '{name.username}' fits this file (any more)")
+    return None
+
+
+def candidates(name: filenames.Name) -> list[dict[str, Any]]:
+    "For a search, where the file is unknown: the videos with these tags, to choose from"
+    tags = filenames.split_tags(name, known_tags())
+    videos = (videos_with_tags(name.username, tags) if tags else None) or []
+    same = [gif for gif in videos if filenames.same_tags(name, gif["tags"])]
+    scenes: list[dict[str, Any]] = []
+    for gif in (same or videos)[:MOST_RESULTS]:
+        seconds = gif["duration"] or 0
+        scene: dict[str, Any] = {
+            "title": f"{seconds:.2f} s, {gif['width']}x{gif['height']}: {', '.join(gif['tags'])}",
+            "date": to_date(gif["createDate"]),
+            "urls": [watch_url(gif)],
+            "duration": round(seconds),
+        }
+        if gif["poster"]:
+            scene["image"] = gif["poster"]
+        scenes.append(scene)
+    return scenes
+
+
+def to_date(timestamp: int) -> str:
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).date().isoformat()
+
+
+def extract_id(url: str) -> str | None:
+    match = re.search(r"redgifs\.com/watch/(\w+)", url, re.I)
+    return match[1] if match else None
+
+
+def to_scraped_scene(data: dict[str, Any]) -> dict[str, Any]:
+    "The same record as the scraper Redgifs"
+    gif = data["gif"]
+    user = data.get("user") or {}
+    scene: dict[str, Any] = {
+        "date": to_date(gif["createDate"]),
+        "urls": [watch_url(gif)],
+    }
+    if title := gif.get("title"):
+        scene["title"] = title
+    if details := gif.get("description"):
+        scene["details"] = details
+    if tags := gif.get("tags"):
+        scene["tags"] = [{"name": tag} for tag in tags]
+    if duration := gif.get("duration"):
+        scene["duration"] = round(duration)
+    if poster := (gif.get("urls") or {}).get("poster"):
+        scene["image"] = poster
+    username, name = user.get("username"), user.get("name")
+    account = [f"https://www.redgifs.com/users/{username}"] if username else []
+    if name or username:
+        scene["studio"] = {"name": name or username, "urls": account}
+        scene["performers"] = [{"name": name or username, "urls": account}]
+        if name and username and username != name:
+            scene["performers"].append({"name": username, "urls": account})
+    return scene
+
+
+def scene_by_id(identifier: str | None) -> dict[str, Any] | None:
+    if not identifier:
+        return None
+    data = fetch(f"https://api.redgifs.com/v2/gifs/{identifier.lower()}?users=yes")
+    return to_scraped_scene(data) if data else None
+
+
+def scene_by_fragment(fragment: dict[str, Any]) -> dict[str, Any] | None:
+    # The one chosen in a search has its URL
+    for url in fragment.get("urls") or []:
+        if identifier := extract_id(url):
+            return scene_by_id(identifier)
+    if named := filenames.from_fragment(fragment):
+        return scene_by_id(id_from_tags(*named))
+    log("e", "The name is not 'tags Porn Gif by account': try the scraper Redgifs")
+    return None
+
+
+def scene_by_name(name: str) -> list[dict[str, Any]]:
+    name = re.sub(r"\.(?:mp4|webm|mov|mkv|m4v)$", "", name.strip())
+    if named := filenames.parse(name):
+        return candidates(named)
+    log("e", "Write it as in the name of the file: tags Porn Gif by account")
+    return []
+
+
+if __name__ == "__main__":
+    asked = json.load(sys.stdin)
+    if sys.argv[-1] == "scene-by-name":
+        print(json.dumps(scene_by_name(asked.get("name") or "")))
+    else:
+        print(json.dumps(scene_by_fragment(asked)))
