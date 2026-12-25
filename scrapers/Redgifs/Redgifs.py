@@ -4,7 +4,7 @@ Scraper for redgifs.com
 Based on the Redgifs scraper of https://github.com/stashapp/CommunityScrapers
 (commit 93de743, by its contributors), under the GNU AGPL v3: see LICENSE.
 
-Added here: performers by URL and by account name, pictures to choose from,
+Added here: performers by URL and by account name, with clean links,
 one request at a time, a pause after a refusal, and one message per kind of failure.
 
 Other tools read this in the log of Stash, so keep it as it is:
@@ -46,13 +46,6 @@ config = get_config(
 # Disambiguation of a performer made from an account. Left out when a performer of
 # Stash with the link of this account is already on a stash-box, or has another one
 disambiguation = RedGifs
-
-# Optional: address of a Face Gallery server, such as http://192.168.1.2:5000
-# The faces it found in your own videos of the account are then offered as pictures
-face_gallery =
-
-# How many of these faces at most
-face_images = 5
 """
 )
 
@@ -312,40 +305,6 @@ def disambiguation(username: str) -> str:
     return text
 
 
-def pictures(username: str, profile: str | None) -> list[str]:
-    """
-    The picture of the profile and the faces of Face Gallery. Stash keeps the first
-    one for a new performer, and lets you choose for one that exists
-    """
-    own = [profile] if profile else []
-    address = str(config.face_gallery or "").strip().rstrip("/")
-    if not address:
-        return own
-    try:
-        from faces import find_faces
-
-        people, sure = find_faces(address, username, int(config.face_images))
-    except Exception as error:  # the scraper works without it
-        log.warning(f"No face from Face Gallery: {type(error).__name__}: {error}")
-        return own
-    if not people:
-        log.info("Face Gallery has no face for this account")
-        return own
-    if not sure:
-        log.warning("Too few faces to say who is who: check the picture")
-        return own + people[0]
-    if len(people) == 1:
-        # An account can post others: a face of its videos says more than its picture
-        log.info(f"Pictures: {len(people[0])} face(s) of your videos, the profile's own is second")
-        return people[0][:1] + own + people[0][1:]
-    log.warning(
-        f"{len(people)} different people on the videos of this account: "
-        "choose the picture yourself"
-    )
-    turns = max(len(faces) for faces in people)
-    return own + [faces[i] for i in range(turns) for faces in people if i < len(faces)]
-
-
 def to_scraped_performer(user: dict[str, Any]) -> ScrapedPerformer:
     username = user["username"]
     performer: ScrapedPerformer = {
@@ -362,8 +321,8 @@ def to_scraped_performer(user: dict[str, Any]) -> ScrapedPerformer:
     gender = str(user.get("gender") or "").upper()
     if gender in ("MALE", "FEMALE", "TRANSGENDER_MALE", "TRANSGENDER_FEMALE"):
         performer["gender"] = gender
-    if images := pictures(username, user.get("profileImageUrl")):
-        performer["images"] = images
+    if picture := user.get("profileImageUrl"):
+        performer["images"] = [picture]
     return performer
 
 
