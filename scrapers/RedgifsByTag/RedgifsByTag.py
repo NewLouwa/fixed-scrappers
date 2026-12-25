@@ -124,22 +124,30 @@ def fetch(url: str) -> dict[str, Any] | None:
 own_token: str | None = None
 
 
+def list_file(key: str) -> Path:
+    return LISTS / f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.json"
+
+
+def keep(key: str, value: Any) -> None:
+    LISTS.mkdir(exist_ok=True)
+    for old in LISTS.glob("*.json"):
+        if time.time() - old.stat().st_mtime > 31 * 86400:
+            old.unlink(missing_ok=True)
+    part = list_file(key).with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(value), encoding="utf-8")
+    part.replace(list_file(key))
+
+
 def kept(key: str, days: float, make: Callable[[], Any]) -> Any:
-    "Long answers, each in its own file: cache.json is read whole every time"
-    file = LISTS / f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.json"
+    "Answers of the site, so that the next files do not ask for them again"
+    file = list_file(key)
     try:
         if time.time() - file.stat().st_mtime < days * 86400:
             return json.loads(file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     if (value := make()) is not None:
-        LISTS.mkdir(exist_ok=True)
-        for old in LISTS.glob("*.json"):
-            if time.time() - old.stat().st_mtime > 31 * 86400:
-                old.unlink(missing_ok=True)
-        part = file.with_suffix(f".{os.getpid()}")
-        part.write_text(json.dumps(value), encoding="utf-8")
-        part.replace(file)
+        keep(key, value)
     return value
 
 
@@ -205,33 +213,43 @@ def id_from_tags(name: filenames.Name, file: filenames.File | None) -> str | Non
     if (videos := videos_with_tags(name.username, tags)) is None:
         log("e", f"The videos of '{name.username}' cannot be read, account deleted?")
         return None
-    fit = [
+    alike = [
         gif
         for gif in videos
-        if filenames.same_tags(name, gif["tags"]) and filenames.same_video(file, gif)
+        if filenames.same_tags(name, gif["tags"]) and filenames.same_file(file, gif)
     ]
-    if not fit and len(tags) > 1:
+    if not alike and len(tags) > 1:
         # The tags of a video can change after the download
-        fit = [
+        alike = [
             gif
             for gif in videos_with_tags(name.username, tags[:1]) or []
             if filenames.nearly_same_tags(name, tags, gif["tags"])
-            and filenames.same_video(file, gif)
+            and filenames.same_file(file, gif)
         ]
-        if len(fit) == 1:
+        if alike:
             log("i", "One tag differs from the name, all the rest fits")
+    # Accounts post a video again under another ID. That is still the video, but the one
+    # that was there when the file was downloaded is better
+    fit = [gif for gif in alike if filenames.was_there(file, gif)] or alike
     if len(fit) == 1:
-        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}")
+        again = "" if filenames.was_there(file, fit[0]) else " (posted again since)"
+        log("i", f"Found by account, tags, length and size: {watch_url(fit[0])}{again}")
         return fit[0]["id"]
     if fit:
+        # Stash takes a single answer here, but lists those of a search
+        keep(choice_key(name), {"duration": file.duration, "videos": fit})
         log(
             "w",
-            f"{len(fit)} videos fit, choose one yourself: "
-            + " ".join(watch_url(gif) for gif in fit[:10])
+            f"{len(fit)} videos fit: search with this scraper (Scrape query of the scene, "
+            "or Tagger) to choose. " + " ".join(watch_url(gif) for gif in fit[:10]),
         )
     else:
         log("w", f"No video of '{name.username}' fits this file (any more)")
     return None
+
+
+def choice_key(name: filenames.Name) -> str:
+    return f"choice {name.username.lower()} {' '.join(filenames.words(name.tags))}"
 
 
 def candidates(name: filenames.Name) -> list[dict[str, Any]]:
@@ -239,11 +257,16 @@ def candidates(name: filenames.Name) -> list[dict[str, Any]]:
     tags = filenames.split_tags(name, known_tags())
     videos = (videos_with_tags(name.username, tags) if tags else None) or []
     same = [gif for gif in videos if filenames.same_tags(name, gif["tags"])]
+    # What the last scrape of a file with this name left to choose from comes first
+    choice = kept(choice_key(name), 1, lambda: None) or {"duration": 0, "videos": []}
+    first = {gif["id"] for gif in choice["videos"]}
+    others = [gif for gif in same or videos if gif["id"] not in first]
     scenes: list[dict[str, Any]] = []
-    for gif in (same or videos)[:MOST_RESULTS]:
+    for gif in [*choice["videos"], *others][:MOST_RESULTS]:
         seconds = gif["duration"] or 0
+        fits = f"FITS the file of {choice['duration']:.2f} s - " if gif["id"] in first else ""
         scene: dict[str, Any] = {
-            "title": f"{seconds:.2f} s, {gif['width']}x{gif['height']}: {', '.join(gif['tags'])}",
+            "title": f"{fits}{seconds:.2f} s, {gif['width']}x{gif['height']}: {', '.join(gif['tags'])}",
             "date": to_date(gif["createDate"]),
             "urls": [watch_url(gif)],
             "duration": round(seconds),

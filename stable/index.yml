@@ -1,9 +1,9 @@
 - id: Babepedia
   name: Babepedia
-  version: 69595026
-  date: "2026-12-25 17:25:42"
+  version: 903c90e3
+  date: "2026-12-25 18:04:04"
   path: Babepedia.zip
-  sha256: 6959502638d331f3185b9b8b8aa51c295d68a040374c642f8cc1c6d4c640db56
+  sha256: 903c90e3e53523f6be5cb642bcdeafb001d813c5667b5a8de292e95997f2be2b
 
 - id: JacquieEtMichelElite
   name: JacquieEtMichelElite
@@ -16,16 +16,16 @@
 
 - id: Redgifs
   name: Redgifs
-  version: 49971b5e
-  date: "2026-12-25 17:01:02"
+  version: b7db8a29
+  date: "2026-12-25 18:04:04"
   path: Redgifs.zip
-  sha256: 49971b5e43fc85d61665ce26cf19d0e214d05fe03107bc02b39052e468f79efc
+  sha256: b7db8a2936cdfd352c21567ca0ba1fdc7bacb1f30f5b505f67a71e7535e08c23
   requires:
     - py_common
 
 - id: RedgifsByTag
   name: Redgifs by Tag
-  version: b86e8fc1
-  date: "2026-12-25 17:52:15"
+  version: 14161978
+  date: "2026-12-25 18:04:04"
   path: RedgifsByTag.zip
-  sha256: b86e8fc1e53cac4ac31fd0a6704b27cfa28d738a5c0d0a528c065f2fac264a75
+  sha256: 1416197864a144500de5d642e1d1f8196d9995082431a4286fbad712e5811786

@@ -120,12 +120,15 @@ def nearly_same_tags(name: Name, mine: list[str], tags: list[str]) -> bool:
     return "..." in name.tags or len(new - old) <= 1
 
 
-def same_video(file: File, gif: dict[str, Any]) -> bool:
+def same_file(file: File, gif: dict[str, Any]) -> bool:
     "A downloaded file is 0 to 0.04 second longer than what the site says"
     return (
         bool(gif["duration"])
         and -0.02 <= file.duration - gif["duration"] <= 0.06
         and (file.width, file.height) == (gif["width"], gif["height"])
-        # Nobody downloads a video before it is there. A day for the clocks
-        and (file.modified is None or gif["createDate"] <= file.modified + 86400)
     )
+
+
+def was_there(file: File, gif: dict[str, Any]) -> bool:
+    "Nobody downloads a video before it is online: later, it was posted again. A day for the clocks"
+    return file.modified is None or gif["createDate"] <= file.modified + 86400

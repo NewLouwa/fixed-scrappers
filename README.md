@@ -18,7 +18,7 @@ The community scraper, with one repair: a performer whose measurements are incom
 
 ## Redgifs
 
-The community scraper, extended: performers by URL, by account name and from their link, with pictures to choose from. One request at a time, and the first refusal of the site stops every request for 36 hours. The settings are in `config.ini`, made at the first run; the faces from a Face Gallery server are optional and off by default.
+The community scraper, extended: performers by URL, by account name and from their link, with pictures to choose from. One request at a time, and the first refusal of the site stops every request for 36 hours. For a performer, the links are cleaned and written one way (`twitter.com` becomes `x.com`, campaign endings are removed); those in the biography are added only under a name of the account, and the nicknames of creator sites become aliases. The search of a performer also takes the name of a file (`... Porn Gif by account RedGIFs`). The settings are in `config.ini`, made at the first run; the faces from a Face Gallery server are optional and off by default.
 
 ## Redgifs by Tag
 
@@ -26,9 +26,10 @@ For files that a downloader named after the title of the page, without the ID: `
 
 Nothing to set and nothing else to install, not even `py_common`: only Python 3.10 or newer.
 
-- **Scene by file:** a video is returned only when it is the only one with the same tags, length (to 0.06 second) and size, put online before the file was downloaded. One changed tag is accepted when at least four others are the same. Otherwise nothing is returned, and the log of Stash says why.
+- **Scene by file:** a video is returned only when it is the only one with the same tags, length (to 0.06 second) and size. One changed tag is accepted when at least four others are the same. Otherwise nothing is returned, and the log of Stash says why.
+- **Several videos fit:** Stash takes only one answer from **Scrape with**, so nothing is filled in. Search with this scraper then (**Scrape query** of the scene, or Tagger): those that fit the file come first, marked `FITS`, with their picture and date.
 - **Scene by name (Tagger search):** lists the videos of the account with these tags, with their length and size, to choose from.
-- An account that posts the same video again has several IDs for it: the one that is older than the file is returned.
+- An account that posts the same video again has several IDs for it: one that is older than the file is preferred, else a later one is taken.
 - One request every two seconds: about 5 seconds per file, up to a minute for an account with thousands of videos. The first refusal of the site stops every request for 36 hours, for the scraper Redgifs beside it too.
 - A video deleted from the site cannot be found.
 
