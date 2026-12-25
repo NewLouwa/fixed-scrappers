@@ -8,6 +8,10 @@ Copy the folder of a scraper into the `scrapers` folder of Stash, next to `py_co
 
 The folder `stable/` is a package source for Stash (**Settings > Metadata providers > Available scrapers > Add source**, address of `stable/index.yml`). Stash must be able to read that address without signing in. After a change: `python build_index.py`, then commit `stable/` too.
 
+## VPN
+
+Depending on your country, a VPN may be needed: some sites, such as PornHub and Eporner (their scrapers are in CommunityScrapers), block visitors or ask for an identity check there. Python scrapers follow the `HTTPS_PROXY` environment variable of Stash. The scrapers of this repository have worked without a VPN so far.
+
 ## Babepedia
 
 The community scraper, with one repair: a performer whose measurements are incomplete on the site no longer stops with an error, they are written as the site gives them.
