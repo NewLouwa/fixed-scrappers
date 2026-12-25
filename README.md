@@ -1,0 +1,26 @@
+# fixed-scrappers
+
+Stash scrapers that are repaired or missing from [CommunityScrapers](https://github.com/stashapp/CommunityScrapers), in the same format.
+
+## Install
+
+Copy the folder of a scraper into the `scrapers` folder of Stash, next to `py_common` (package `py_common` of CommunityScrapers), then **Scrape with… > Reload scrapers**. Python 3.10 or newer with `requests` is needed.
+
+The folder `stable/` is a package source for Stash (**Settings > Metadata providers > Available scrapers > Add source**, address of `stable/index.yml`). Stash must be able to read that address without signing in. After a change: `python build_index.py`, then commit `stable/` too.
+
+## JacquieEtMichelElite
+
+Site: jacquieetmichelelite.com, movies and performers.
+
+| Entry | Reads |
+| --- | --- |
+| Scene by file, by name (Tagger search) and by URL | title, code, date, director, studio, synopsis, the full cast, tags, picture, group |
+| Performer by name and by URL | name, picture, biography |
+| Group by URL | name, date, duration, director, studio, synopsis, cover |
+
+Limits:
+
+- by file, only an exact title counts (accents, spaces and punctuation aside); use the search for the others;
+- the site gives no gender, birth date or country, its performer pictures are 201 pixels wide and it has few tags, in French;
+- the site has no search: names are compared with its sitemap, kept a week in `sitemap-cache.json`;
+- one request every half second, so a scene of ten people takes 5 to 10 seconds.

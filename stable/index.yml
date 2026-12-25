@@ -1,17 +1,17 @@
 - id: JacquieEtMichelElite
   name: JacquieEtMichelElite
-  version: cb7974ec
-  date: "2026-12-25 14:34:44"
+  version: 3ac2929d
+  date: "2026-12-25 15:18:46"
   path: JacquieEtMichelElite.zip
-  sha256: cb7974ec7abed337a72c5fd717c7624b571bae9dc7f0616e80866f0509526f77
+  sha256: 3ac2929d8b68352f634d4520f8df99e97ab2544a4e75a74a654cdc5afa9dc5ab
   requires:
     - py_common
 
 - id: Redgifs
   name: Redgifs
-  version: 1feaba4b
-  date: "2026-12-25 15:19:16"
+  version: 53cb76f9
+  date: "2026-12-25 15:18:46"
   path: Redgifs.zip
-  sha256: 1feaba4ba422aba25224c8234a5381fc6320dedda4bc25ec20c991240bfc8b97
+  sha256: 53cb76f9a6cb42ed0debce43d1d7ad07ede8667c64519dfa7711639b9ff764b7
   requires:
     - py_common

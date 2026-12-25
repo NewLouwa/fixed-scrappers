@@ -16,7 +16,6 @@ import unicodedata
 from pathlib import Path
 
 import requests
-
 from py_common import log
 from py_common.types import ScrapedGroup, ScrapedPerformer, ScrapedScene
 from py_common.util import scraper_args
@@ -30,9 +29,11 @@ DELAY = 0.5  # seconds between two requests
 
 SITE = r"^https?://(?:www\.)?jacquieetmichelelite\.com/(?:fr|en)/porn-movie/"
 MOVIE_URL = re.compile(
-    SITE + r"(?!pornstar/)[^/?#]+/(\d+)/([^/?#]+?)(?:\.html)?(?:[?#].*)?$", re.I
+    SITE + r"(?!pornstar/)[^/?#]+/(\d+)/([^/?#]+?)(?:\.html)?(?:[?#].*)?$", re.IGNORECASE
 )
-PERFORMER_URL = re.compile(SITE + r"pornstar/(\d+)/([^/?#]+?)(?:\.html)?(?:[?#].*)?$", re.I)
+PERFORMER_URL = re.compile(
+    SITE + r"pornstar/(\d+)/([^/?#]+?)(?:\.html)?(?:[?#].*)?$", re.IGNORECASE
+)
 
 session = requests.Session()
 session.headers["User-Agent"] = (
@@ -81,7 +82,9 @@ def words(name: str) -> str:
     """File name, title or address as plain lowercase words"""
     if re.search(r"\.\w{2,4}$", name):
         name = os.path.basename(name.replace("\\", "/"))
-    name = re.sub(r"\.(mp4|mkv|avi|wmv|mov|m4v|ts|webm|mpe?g)$", "", name.strip(), flags=re.I)
+    name = re.sub(
+        r"\.(mp4|mkv|avi|wmv|mov|m4v|ts|webm|mpe?g)$", "", name.strip(), flags=re.IGNORECASE
+    )
     name = name.lower().replace("œ", "oe").replace("æ", "ae")
     name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     name = re.sub(r"['`]", "", name)
@@ -166,13 +169,13 @@ def search(name: str, pattern: re.Pattern) -> list[str]:
 def performer_from_url(url: str) -> ScrapedPerformer | None:
     if not PERFORMER_URL.match(url or "") or not (page := fetch(url)):
         return None
-    name = re.search(r'<h1[^>]*actor-details__title[^>]*>(.*?)</h1>', page, re.S)
+    name = re.search(r"<h1[^>]*actor-details__title[^>]*>(.*?)</h1>", page, re.DOTALL)
     if not name:
         log.error(f"No performer found at {url}, the site may have changed")
         return None
     image = re.search(r'class="actor-details__img"\s+src="([^"]+)"', page)
     details = re.search(
-        r'actor-details__description__title[^>]*>.*?</h2>(.*?)</div>', page, re.S
+        r"actor-details__description__title[^>]*>.*?</h2>(.*?)</div>", page, re.DOTALL
     )
     biography = paragraphs(details[1]) if details else ""
     if "en cours de rédaction" in biography:  # placeholder
@@ -209,7 +212,7 @@ def performers_by_name(name: str) -> list[ScrapedPerformer]:
 
 
 def json_ld_video(page: str) -> dict:
-    for block in re.findall(r"<script[^>]*ld\+json[^>]*>(.*?)</script>", page, re.S):
+    for block in re.findall(r"<script[^>]*ld\+json[^>]*>(.*?)</script>", page, re.DOTALL):
         try:
             data = json.loads(block, strict=False)
         except ValueError:
@@ -229,10 +232,10 @@ def cast(page: str, video: dict) -> list[ScrapedPerformer]:
     images = {}
     shown = []
     for attributes, block in re.findall(
-        r'<a\s([^>]*\bactor-item--main\b[^>]*)>(.*?)</a>', page, re.S
+        r"<a\s([^>]*\bactor-item--main\b[^>]*)>(.*?)</a>", page, re.DOTALL
     ):
         link = re.search(r'href="(/[^"]+)"', attributes)
-        name = re.search(r'actor-item__title[^>]*>(.*?)</div>', block, re.S)
+        name = re.search(r"actor-item__title[^>]*>(.*?)</div>", block, re.DOTALL)
         image = re.search(r'<img[^>]*\ssrc="([^"]+)"', block)
         if name:
             shown.append((name[1], BASE + link[1] if link else None))
@@ -256,14 +259,14 @@ def movie_from_url(url: str | None) -> dict | None:
     """What scenes and groups have in common"""
     if not url or not (match := MOVIE_URL.match(url)) or not (page := fetch(url)):
         return None
-    heading = re.search(r'<h1[^>]*content-detail__title[^>]*>(.*?)</h1>', page, re.S)
+    heading = re.search(r"<h1[^>]*content-detail__title[^>]*>(.*?)</h1>", page, re.DOTALL)
     if not heading:
         log.error(f"No movie found at {url}, the site may have changed")
         return None
     video = json_ld_video(page)
     movie: dict = {"title": text(heading[1]), "url": url, "code": match[1]}
 
-    for item in re.findall(r'<li class="content-detail__info">(.*?)</li>', page, re.S):
+    for item in re.findall(r'<li class="content-detail__info">(.*?)</li>', page, re.DOTALL):
         label, _, value = (part.strip() for part in text(item).partition(":"))
         match label.lower():
             case "durée" | "duration":
@@ -276,7 +279,9 @@ def movie_from_url(url: str | None) -> dict | None:
 
     if date := re.match(r"\d{4}-\d\d-\d\d", str(video.get("datePublished") or "")):
         movie["date"] = date[0]
-    if details := re.search(r'<div class="content-detail__description">(.*?)</div>', page, re.S):
+    if details := re.search(
+        r'<div class="content-detail__description">(.*?)</div>', page, re.DOTALL
+    ):
         movie["details"] = paragraphs(details[1])
     movie["performers"] = cast(page, video)
 
@@ -284,7 +289,7 @@ def movie_from_url(url: str | None) -> dict | None:
     tags = re.findall(
         r'<a\s[^>]*href="[^"]*[?&](?:amp;)?tags=[^"]*"[^>]*content-detail__seo-tag[^>]*>(.*?)</a>',
         page,
-        re.S,
+        re.DOTALL,
     )
     movie["tags"] = [{"name": name} for name in dict.fromkeys(map(text, tags)) if name]
 
