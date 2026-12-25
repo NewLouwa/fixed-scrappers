@@ -6,3 +6,12 @@
   sha256: cb7974ec7abed337a72c5fd717c7624b571bae9dc7f0616e80866f0509526f77
   requires:
     - py_common
+
+- id: Redgifs
+  name: Redgifs
+  version: 1feaba4b
+  date: "2026-12-25 15:19:16"
+  path: Redgifs.zip
+  sha256: 1feaba4ba422aba25224c8234a5381fc6320dedda4bc25ec20c991240bfc8b97
+  requires:
+    - py_common
