@@ -236,7 +236,8 @@ def nicknames(user: dict[str, Any]) -> list[str]:
     good = {simplified(user["username"]): ""}
     for name in names:
         key = simplified(name)
-        if len(key) > 2 and not key.isdigit():
+        # "u480204273" is the number OnlyFans gives to who chose no nickname
+        if len(key) > 2 and not re.fullmatch(r"u?\d+", key):
             good.setdefault(key, name)
     return [name for name in good.values() if name]
 
