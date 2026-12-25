@@ -39,6 +39,8 @@ ensure_requirements("requests")
 
 import requests
 
+import links
+
 config = get_config(
     default="""
 # Disambiguation of a performer made from an account. Left out when a performer of
@@ -198,10 +200,10 @@ def account_url(username: str) -> str:
 
 def official_links(user: dict[str, Any]) -> list[str]:
     "The links the account gives, without those that go through RedGIFs"
-    links = [user.get("profileUrl")]
-    links += [url for key, url in user.items() if key.startswith("socialUrl")]
+    given = [user.get("profileUrl")]
+    given += [url for key, url in user.items() if key.startswith("socialUrl")]
     good: dict[str, str] = {}
-    for link in links:
+    for link in given:
         if not isinstance(link, str) or not (link := link.strip()):
             continue
         if "://" not in link:
@@ -211,6 +213,10 @@ def official_links(user: dict[str, Any]) -> list[str]:
         if parts.scheme not in ("http", "https") or "." not in host:
             continue
         if host == "redgifs.com" or host.endswith(".redgifs.com"):
+            continue
+        if page := links.read(link):
+            # One way to write it, without what follows the name (a campaign, a tab)
+            good.setdefault(page.key, page.url)
             continue
         good.setdefault(f"{host}{parts.path.rstrip('/')}?{parts.query}".lower(), link)
     return list(good.values())
@@ -227,17 +233,6 @@ def to_performers(user: dict[str, Any]) -> list[ScrapedPerformer]:
     return performers
 
 
-# Sites of creators, where the address of a page is a nickname they work under.
-# Links to X, Reddit, Instagram... stay links only: anybody can be called so there
-NICKNAME = re.compile(
-    r"^https?://(?:www\.|m\.)?(?:"
-    r"(?:onlyfans|fansly|fanvue|loyalfans|fancentro|chaturbate|stripchat|camsoda)\.com"
-    r"|mym\.fans|justfor\.fans|manyvids\.com/profile/\d+"
-    r")/@?([\w.-]{3,40})(?:/(?:posts|media|store/\w+))?/?(?:[?#].*)?$",
-    re.I,
-)
-
-
 def simplified(name: str) -> str:
     return "".join(c for c in name.casefold() if c.isalnum())
 
@@ -251,8 +246,9 @@ def nicknames(user: dict[str, Any]) -> list[str]:
     shown = (user.get("name") or "").strip()
     names = [shown] if re.fullmatch(r"[^\s,]+", shown) else []
     for link in official_links(user):
-        if match := NICKNAME.match(link):
-            names.append(match[1])
+        # Links to X, Reddit, Instagram... stay links only
+        if (page := links.read(link)) and page.creator:
+            names.append(page.name)
     good = {simplified(user["username"]): ""}
     for name in names:
         key = simplified(name)
@@ -260,6 +256,28 @@ def nicknames(user: dict[str, Any]) -> list[str]:
         if len(key) > 2 and not re.fullmatch(r"u?\d+", key):
             good.setdefault(key, name)
     return [name for name in good.values() if name]
+
+
+def biography_links(user: dict[str, Any]) -> list[str]:
+    """
+    The links in the biography that are not among the official ones, only those under
+    a name of the account: the others can be of a partner or a friend
+    """
+    official = official_links(user)
+    known = {page.key for link in official if (page := links.read(link))}
+    names = [user["username"], *nicknames(user)]
+    names += [page.name for link in official if (page := links.read(link))]
+    mine = {key for name in names if len(key := simplified(name)) > 2}
+    good: list[str] = []
+    for page in links.written_in(user.get("description") or ""):
+        if page.key in known:
+            continue
+        name = simplified(page.name)
+        if name in mine or any(len(key) > 4 and key in name for key in mine):
+            good.append(page.url)
+        else:
+            log.info(f"In the biography, perhaps of somebody else: {page.url}")
+    return good
 
 
 def disambiguation(username: str) -> str:
@@ -332,7 +350,7 @@ def to_scraped_performer(user: dict[str, Any]) -> ScrapedPerformer:
     username = user["username"]
     performer: ScrapedPerformer = {
         "name": username,
-        "urls": [account_url(username), *official_links(user)],
+        "urls": [account_url(username), *official_links(user), *biography_links(user)],
     }
     if text := disambiguation(username):
         performer["disambiguation"] = text
@@ -501,8 +519,15 @@ def performer_by_url(url: str) -> ScrapedPerformer | None:
 
 
 def performer_by_name(name: str) -> list[PerformerSearchResult]:
-    "Only the exact name of an account, or its URL: one request"
-    username = extract_username(name) or name.strip().lstrip("@")
+    """
+    Only the exact name of an account, its URL, or the name of a file that carries it
+    ("... Porn Gif by account RedGIFs"): one request
+    """
+    username = (
+        extract_username(name)
+        or links.account_in_title(name)
+        or name.strip().lstrip("@")
+    )
     if not re.fullmatch(r"[\w.-]+", username):
         log.error("The name of a RedGIFs account has no space")
         return []
