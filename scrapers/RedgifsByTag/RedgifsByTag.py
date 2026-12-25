@@ -21,10 +21,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 import filenames
+import links
 
 HERE = Path(__file__).absolute().parent
 LISTS = HERE / "lists"
@@ -286,8 +287,95 @@ def extract_id(url: str) -> str | None:
     return match[1] if match else None
 
 
+def official_links(user: dict[str, Any]) -> list[str]:
+    "The links the account gives, without those that go through RedGIFs"
+    given = [user.get("profileUrl")]
+    given += [url for key, url in user.items() if key.startswith("socialUrl")]
+    good: dict[str, str] = {}
+    for link in given:
+        if not isinstance(link, str) or not (link := link.strip()):
+            continue
+        if "://" not in link:
+            link = f"https://{link}"
+        parts = urlsplit(link)
+        host = (parts.hostname or "").removeprefix("www.")
+        if parts.scheme not in ("http", "https") or "." not in host:
+            continue
+        if host == "redgifs.com" or host.endswith(".redgifs.com"):
+            continue
+        if page := links.read(link):
+            # One way to write it, without what follows the name (a campaign, a tab)
+            good.setdefault(page.key, page.url)
+            continue
+        good.setdefault(f"{host}{parts.path.rstrip('/')}?{parts.query}".lower(), link)
+    return list(good.values())
+
+
+def simplified(name: str) -> str:
+    return "".join(c for c in name.casefold() if c.isalnum())
+
+
+def nicknames(user: dict[str, Any]) -> list[str]:
+    """
+    The name shown on the account and the nicknames in its links, each once.
+    Never a legal name: nothing comes from the biography, and a shown name of
+    several words is left out, as it could be one
+    """
+    shown = (user.get("name") or "").strip()
+    names = [shown] if re.fullmatch(r"[^\s,]+", shown) else []
+    for link in official_links(user):
+        # Links to X, Reddit, Instagram... stay links only
+        if (page := links.read(link)) and page.creator:
+            names.append(page.name)
+    good = {simplified(user["username"]): ""}
+    for name in names:
+        key = simplified(name)
+        # "u480204273" is the number OnlyFans gives to who chose no nickname
+        if len(key) > 2 and not re.fullmatch(r"u?\d+", key):
+            good.setdefault(key, name)
+    return [name for name in good.values() if name]
+
+
+def biography_links(user: dict[str, Any]) -> list[str]:
+    """
+    The links in the biography that are not among the official ones, only those under
+    a name of the account: the others can be of a partner or a friend
+    """
+    official = official_links(user)
+    known = {page.key for link in official if (page := links.read(link))}
+    names = [user["username"], *nicknames(user)]
+    names += [page.name for link in official if (page := links.read(link))]
+    mine = {key for name in names if len(key := simplified(name)) > 2}
+    good: list[str] = []
+    for page in links.written_in(user.get("description") or ""):
+        if page.key in known:
+            continue
+        name = simplified(page.name)
+        if name in mine or any(len(key) > 4 and key in name for key in mine):
+            good.append(page.url)
+        else:
+            log("i", f"In the biography, perhaps of somebody else: {page.url}")
+    return good
+
+
+def to_scraped_performer(user: dict[str, Any]) -> dict[str, Any]:
+    "All that Stash writes when the performer is created from the scene"
+    username = user["username"]
+    account = f"https://www.redgifs.com/users/{username}"
+    performer: dict[str, Any] = {
+        "name": username,
+        "urls": [account, *official_links(user), *biography_links(user)],
+    }
+    if aliases := nicknames(user):
+        performer["aliases"] = ", ".join(aliases)
+    if details := (user.get("description") or "").strip():
+        performer["details"] = details
+    if picture := user.get("profileImageUrl"):
+        performer["images"] = [picture]
+    return performer
+
+
 def to_scraped_scene(data: dict[str, Any]) -> dict[str, Any]:
-    "The same record as the scraper Redgifs"
     gif = data["gif"]
     user = data.get("user") or {}
     scene: dict[str, Any] = {
@@ -304,13 +392,13 @@ def to_scraped_scene(data: dict[str, Any]) -> dict[str, Any]:
         scene["duration"] = round(duration)
     if poster := (gif.get("urls") or {}).get("poster"):
         scene["image"] = poster
-    username, name = user.get("username"), user.get("name")
-    account = [f"https://www.redgifs.com/users/{username}"] if username else []
-    if name or username:
-        scene["studio"] = {"name": name or username, "urls": account}
-        scene["performers"] = [{"name": name or username, "urls": account}]
-        if name and username and username != name:
-            scene["performers"].append({"name": username, "urls": account})
+    if username := user.get("username"):
+        performer = to_scraped_performer(user)
+        scene["performers"] = [performer]
+        scene["studio"] = {
+            "name": user.get("name") or username,
+            "urls": performer["urls"][:1],
+        }
     return scene
 
 

@@ -25,7 +25,7 @@
 
 - id: RedgifsByTag
   name: Redgifs by Tag
-  version: 700d6ecb
-  date: "2026-12-25 18:04:25"
+  version: e322ddd0
+  date: "2026-12-25 18:39:46"
   path: RedgifsByTag.zip
-  sha256: 700d6ecbc6c4796a7d7cfea08f42d04220294a92eef35f124ecc9aecfe3f3730
+  sha256: e322ddd0e9c257b745168003978dbbfd6be8c3b3ee3fd980e4e66ebca0d47504
